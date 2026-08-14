@@ -7,7 +7,18 @@
     <Authors>Glubus</Authors>
     <Description>Advanced item and equipment mechanics, scaling graphs, and personal statistics for the Risk of Rain 2 Logbook.</Description>
     <Version>0.1.0</Version>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12"
+                      GeneratePathProperty="true" />
+    <None Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)\runtimes\win-x64\native\e_sqlite3.dll"
+          Link="e_sqlite3.dll"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="0Harmony">
