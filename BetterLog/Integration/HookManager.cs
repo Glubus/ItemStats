@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BepInEx.Logging;
+using BetterLog.Persistence;
 
 namespace BetterLog.Integration
 {
@@ -9,9 +10,9 @@ namespace BetterLog.Integration
         private readonly IReadOnlyList<IHookGroup> hookGroups;
         private bool installed;
 
-        public HookManager(ManualLogSource logger)
+        public HookManager(ManualLogSource logger, IBetterLogRepository repository)
         {
-            hookGroups = CreateHookGroups(logger);
+            hookGroups = CreateHookGroups(logger, repository);
         }
 
         public void Install()
@@ -44,9 +45,17 @@ namespace BetterLog.Integration
             installed = false;
         }
 
-        private static IReadOnlyList<IHookGroup> CreateHookGroups(ManualLogSource logger)
+        private static IReadOnlyList<IHookGroup> CreateHookGroups(
+            ManualLogSource logger,
+            IBetterLogRepository repository)
         {
-            return new IHookGroup[] { new LogBookHooks(logger) };
+            List<IHookGroup> groups = new List<IHookGroup> { new LogBookHooks(logger) };
+            if (repository != null)
+            {
+                groups.Add(new TrackingHooks(repository, logger));
+            }
+
+            return groups;
         }
     }
 }
