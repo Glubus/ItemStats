@@ -1,5 +1,6 @@
 using System;
 using BepInEx.Logging;
+using BetterLog.Mechanics;
 using RoR2;
 
 namespace BetterLog.Stats
@@ -7,12 +8,18 @@ namespace BetterLog.Stats
     internal sealed class VanillaStatRegistrar
     {
         private readonly StatRegistry registry;
+        private readonly MechanicCatalog mechanicCatalog;
         private readonly ManualLogSource logger;
         private int registeredCount;
 
-        public VanillaStatRegistrar(StatRegistry registry, ManualLogSource logger)
+        public VanillaStatRegistrar(
+            StatRegistry registry,
+            MechanicCatalog mechanicCatalog,
+            ManualLogSource logger)
         {
             this.registry = registry ?? throw new ArgumentNullException(nameof(registry));
+            this.mechanicCatalog = mechanicCatalog ??
+                                   throw new ArgumentNullException(nameof(mechanicCatalog));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -36,6 +43,24 @@ namespace BetterLog.Stats
             VanillaStatDefinition definition = new VanillaStatDefinition(lines);
             if (registry.TryRegister(itemIndex, definition.Render))
             {
+                System.Collections.Generic.List<MechanicLine> mechanics =
+                    new System.Collections.Generic.List<MechanicLine>();
+                foreach (VanillaStatLine line in lines)
+                {
+                    MechanicLine mechanic = line.ToMechanicLine();
+                    if (mechanic != null)
+                    {
+                        mechanics.Add(mechanic);
+                    }
+                }
+
+                if (mechanics.Count > 0)
+                {
+                    mechanicCatalog.Register(
+                        itemIndex,
+                        new MechanicDefinition(catalogName, mechanics));
+                }
+
                 registeredCount++;
             }
         }
@@ -94,7 +119,11 @@ namespace BetterLog.Stats
             Func<int, double> formula,
             VanillaStatUnit unit)
         {
-            return new VanillaStatLine(label, context => formula(context.StackCount), unit);
+            return new VanillaStatLine(
+                label,
+                context => formula(context.StackCount),
+                unit,
+                formula);
         }
     }
 }

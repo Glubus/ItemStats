@@ -1,6 +1,7 @@
 using BepInEx;
 using BetterLog.Configuration;
 using BetterLog.Integration;
+using BetterLog.Mechanics;
 using BetterLog.Stats;
 using RoR2;
 
@@ -19,14 +20,17 @@ namespace BetterLog
         {
             PluginSettings settings = PluginSettings.Load(Config);
             StatRegistry registry = new StatRegistry();
+            MechanicCatalog mechanicCatalog = new MechanicCatalog();
             AutomaticStatIndex automaticStatIndex = new AutomaticStatIndex(
                 new LinearStackDescriptionDetector(),
                 Logger);
             VanillaStatRegistrar vanillaRegistrar = new VanillaStatRegistrar(
                 registry,
+                mechanicCatalog,
                 Logger);
             CatalogStatInitializer catalogStatInitializer = new CatalogStatInitializer(
                 vanillaRegistrar,
+                new EquipmentMechanicRegistrar(mechanicCatalog),
                 automaticStatIndex,
                 settings.EnableAutomaticDetection);
             StatTextService statTextService = new StatTextService(

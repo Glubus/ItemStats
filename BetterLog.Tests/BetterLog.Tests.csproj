@@ -15,5 +15,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BetterLog\BetterLog.csproj" />
+    <Reference Include="RoR2">
+      <HintPath>..\BetterLog\libs\RoR2.dll</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>
