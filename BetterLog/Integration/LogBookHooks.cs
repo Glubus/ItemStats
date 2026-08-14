@@ -20,6 +20,11 @@ namespace BetterLog.Integration
         private static readonly FieldInfo ExtraUiPrefabField = typeof(TooltipProvider).GetField(
             "extraUIDisplayPrefab",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly ReflectedFieldAccessor<Entry, Entry.GetTooltipContentDelegate>
+            TooltipDelegateField = new ReflectedFieldAccessor<Entry, Entry.GetTooltipContentDelegate>(
+                "<getTooltipContentImplementation>k__BackingField");
+        private static readonly ReflectedFieldAccessor<Entry, Action<PageBuilder>> PageBuilderField =
+            new ReflectedFieldAccessor<Entry, Action<PageBuilder>>("pageBuilderMethod");
         private readonly MechanicCatalog catalog;
         private readonly TooltipContentBuilder tooltipBuilder;
         private readonly PersonalStatsTextRenderer personalStatsRenderer;
@@ -136,25 +141,25 @@ namespace BetterLog.Integration
                     ? graphs.GetOrCreateMarker(catalogName, graphData.GraphSeries)
                     : null;
                 TooltipDecorator tooltip = new TooltipDecorator(
-                    entry.getTooltipContentImplementation,
+                    TooltipDelegateField.Get(entry),
                     definition,
                     tooltipBuilder,
                     graphMarker,
                     maximumStacks,
                     logger);
-                entry.getTooltipContentImplementation = tooltip.Invoke;
+                TooltipDelegateField.Set(entry, tooltip.Invoke);
             }
 
             if (repository != null && !string.IsNullOrEmpty(catalogName))
             {
                 PageDecorator page = new PageDecorator(
-                    entry.pageBuilderMethod,
+                    PageBuilderField.Get(entry),
                     repository,
                     personalStatsRenderer,
                     catalogName,
                     isItem,
                     logger);
-                entry.pageBuilderMethod = page.Invoke;
+                PageBuilderField.Set(entry, page.Invoke);
             }
         }
 
