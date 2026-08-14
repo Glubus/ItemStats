@@ -2,36 +2,53 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx.Logging;
+using BetterLog.Mechanics;
+using BetterLog.Persistence;
+using BetterLog.Presentation;
+using BetterLog.Tracking;
 using RoR2;
 using RoR2.ExpansionManagement;
 using RoR2.UI;
 using RoR2.UI.LogBook;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace BetterLog.Integration
 {
     internal sealed class LogBookHooks : IHookGroup
     {
-        private const string TestItemCatalogName = "FlatHealth";
-        private const string BetterLogBookMarker = "[BETTERLOGBOOK_GRAPH]";
-        private static readonly PropertyInfo TooltipImplementationProperty = typeof(Entry).GetProperty(
-            "getTooltipContentImplementation",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        private static readonly MethodInfo DefaultTooltipMethod = typeof(Entry).GetMethod(
-            "GetTooltipContentDefault",
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        private const string MarkerPrefix = "[BETTERLOG_GRAPH:";
         private static readonly FieldInfo ExtraUiPrefabField = typeof(TooltipProvider).GetField(
             "extraUIDisplayPrefab",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private readonly MechanicCatalog catalog;
+        private readonly TooltipContentBuilder tooltipBuilder;
+        private readonly PersonalStatsTextRenderer personalStatsRenderer;
+        private readonly IBetterLogRepository repository;
         private readonly ManualLogSource logger;
+        private readonly GraphPrefabFactory graphs = new GraphPrefabFactory();
+        private readonly int maximumStacks;
+        private readonly bool mechanicDetailsEnabled;
+        private readonly bool graphsEnabled;
         private bool installed;
-        private GameObject graphPrefab;
-        private Texture2D graphTexture;
 
-        public LogBookHooks(ManualLogSource logger)
+        public LogBookHooks(
+            MechanicCatalog catalog,
+            IBetterLogRepository repository,
+            int maximumStacks,
+            bool mechanicDetailsEnabled,
+            bool graphsEnabled,
+            ManualLogSource logger)
         {
+            this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            this.repository = repository;
+            this.maximumStacks = maximumStacks;
+            this.mechanicDetailsEnabled = mechanicDetailsEnabled;
+            this.graphsEnabled = graphsEnabled;
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            tooltipBuilder = new TooltipContentBuilder(
+                new MechanicTextRenderer(),
+                new GraphSeriesBuilder());
+            personalStatsRenderer = new PersonalStatsTextRenderer();
         }
 
         public void Install()
@@ -41,7 +58,6 @@ namespace BetterLog.Integration
                 return;
             }
 
-            CreateGraphPrefab();
             On.RoR2.UI.LogBook.LogBookController.BuildPickupEntries += BuildPickupEntries;
             On.RoR2.UI.TooltipProvider.SetContent += SetTooltipContent;
             installed = true;
@@ -56,41 +72,8 @@ namespace BetterLog.Integration
 
             On.RoR2.UI.LogBook.LogBookController.BuildPickupEntries -= BuildPickupEntries;
             On.RoR2.UI.TooltipProvider.SetContent -= SetTooltipContent;
-            if (graphPrefab != null)
-            {
-                UnityEngine.Object.Destroy(graphPrefab);
-                graphPrefab = null;
-            }
-
-            if (graphTexture != null)
-            {
-                UnityEngine.Object.Destroy(graphTexture);
-                graphTexture = null;
-            }
-
+            graphs.Dispose();
             installed = false;
-        }
-
-        private void SetTooltipContent(
-            On.RoR2.UI.TooltipProvider.orig_SetContent orig,
-            TooltipProvider self,
-            TooltipContent content)
-        {
-            bool isBetterLogBookTooltip = content.overrideBodyText != null &&
-                                          content.overrideBodyText.StartsWith(
-                                              BetterLogBookMarker,
-                                              StringComparison.Ordinal);
-            if (isBetterLogBookTooltip)
-            {
-                content.overrideBodyText = content.overrideBodyText.Substring(
-                    BetterLogBookMarker.Length);
-            }
-
-            orig(self, content);
-            if (isBetterLogBookTooltip)
-            {
-                ExtraUiPrefabField.SetValue(self, graphPrefab);
-            }
         }
 
         private Entry[] BuildPickupEntries(
@@ -98,68 +81,133 @@ namespace BetterLog.Integration
             Dictionary<ExpansionDef, bool> expansionAvailability)
         {
             Entry[] entries = orig(expansionAvailability);
-            try
+            foreach (Entry entry in entries)
             {
-                AddTestTooltip(entries);
-            }
-            catch (Exception exception)
-            {
-                logger.LogError("BetterLogbook could not customize pickup entries: " + exception);
+                try
+                {
+                    Decorate(entry);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError("BetterLog could not decorate a Logbook entry: " + exception);
+                }
             }
 
             return entries;
         }
 
-        private void AddTestTooltip(Entry[] entries)
+        private void Decorate(Entry entry)
         {
-            if (TooltipImplementationProperty == null || DefaultTooltipMethod == null)
+            if (entry == null || !(entry.extraData is PickupIndex pickupIndex))
             {
-                throw new MissingMemberException("RoR2 LogBook tooltip members were not found.");
+                return;
             }
 
-            ItemIndex testItemIndex = ItemCatalog.FindItemIndex(TestItemCatalogName);
-
-            foreach (Entry entry in entries)
+            PickupDef pickup = PickupCatalog.GetPickupDef(pickupIndex);
+            if (pickup == null)
             {
-                PickupIndex pickupIndex;
-                if (!(entry.extraData is PickupIndex))
-                {
-                    continue;
-                }
+                return;
+            }
 
-                pickupIndex = (PickupIndex)entry.extraData;
-                PickupDef pickupDef = PickupCatalog.GetPickupDef(pickupIndex);
-                if (pickupDef == null || pickupDef.itemIndex != testItemIndex)
-                {
-                    continue;
-                }
+            MechanicDefinition definition = null;
+            string catalogName = null;
+            bool isItem = false;
+            if (pickup.itemIndex != ItemIndex.None)
+            {
+                ItemDef item = ItemCatalog.GetItemDef(pickup.itemIndex);
+                catalogName = item == null ? null : item.name;
+                isItem = true;
+                catalog.TryGet(pickup.itemIndex, out definition);
+            }
+            else if (pickup.equipmentIndex != EquipmentIndex.None)
+            {
+                EquipmentDef equipment = EquipmentCatalog.GetEquipmentDef(pickup.equipmentIndex);
+                catalogName = equipment == null ? null : equipment.name;
+                catalog.TryGet(pickup.equipmentIndex, out definition);
+            }
 
-                Delegate vanillaTooltip = TooltipImplementationProperty.GetValue(entry, null) as Delegate;
-                TooltipOverride tooltipOverride = new TooltipOverride(
-                    vanillaTooltip,
-                    testItemIndex,
+            if (definition != null && mechanicDetailsEnabled)
+            {
+                TooltipBuildResult graphData = tooltipBuilder.Build(
+                    string.Empty,
+                    definition,
+                    maximumStacks);
+                string graphMarker = graphsEnabled && graphData.HasGraph
+                    ? graphs.GetOrCreateMarker(catalogName, graphData.GraphSeries)
+                    : null;
+                TooltipDecorator tooltip = new TooltipDecorator(
+                    entry.getTooltipContentImplementation,
+                    definition,
+                    tooltipBuilder,
+                    graphMarker,
+                    maximumStacks,
                     logger);
-                Delegate replacement = Delegate.CreateDelegate(
-                    TooltipImplementationProperty.PropertyType,
-                    tooltipOverride,
-                    typeof(TooltipOverride).GetMethod(nameof(TooltipOverride.Invoke)));
-                TooltipImplementationProperty.SetValue(entry, replacement, null);
+                entry.getTooltipContentImplementation = tooltip.Invoke;
+            }
+
+            if (repository != null && !string.IsNullOrEmpty(catalogName))
+            {
+                PageDecorator page = new PageDecorator(
+                    entry.pageBuilderMethod,
+                    repository,
+                    personalStatsRenderer,
+                    catalogName,
+                    isItem,
+                    logger);
+                entry.pageBuilderMethod = page.Invoke;
             }
         }
 
-        private sealed class TooltipOverride
+        private void SetTooltipContent(
+            On.RoR2.UI.TooltipProvider.orig_SetContent orig,
+            TooltipProvider self,
+            TooltipContent content)
         {
-            private readonly Delegate vanillaTooltip;
-            private readonly ItemIndex itemIndex;
+            string marker = null;
+            if (content.overrideBodyText != null &&
+                content.overrideBodyText.StartsWith(MarkerPrefix, StringComparison.Ordinal))
+            {
+                int end = content.overrideBodyText.IndexOf(']');
+                if (end > MarkerPrefix.Length)
+                {
+                    marker = content.overrideBodyText.Substring(
+                        MarkerPrefix.Length,
+                        end - MarkerPrefix.Length);
+                    content.overrideBodyText = content.overrideBodyText.Substring(end + 1);
+                }
+            }
+
+            orig(self, content);
+            if (ExtraUiPrefabField != null)
+            {
+                ExtraUiPrefabField.SetValue(
+                    self,
+                    marker == null ? null : graphs.Find(marker));
+            }
+        }
+
+        private sealed class TooltipDecorator
+        {
+            private readonly Entry.GetTooltipContentDelegate vanilla;
+            private readonly MechanicDefinition definition;
+            private readonly TooltipContentBuilder builder;
+            private readonly string graphMarker;
+            private readonly int maximumStacks;
             private readonly ManualLogSource logger;
 
-            public TooltipOverride(
-                Delegate vanillaTooltip,
-                ItemIndex itemIndex,
+            public TooltipDecorator(
+                Entry.GetTooltipContentDelegate vanilla,
+                MechanicDefinition definition,
+                TooltipContentBuilder builder,
+                string graphMarker,
+                int maximumStacks,
                 ManualLogSource logger)
             {
-                this.vanillaTooltip = vanillaTooltip;
-                this.itemIndex = itemIndex;
+                this.vanilla = vanilla;
+                this.definition = definition;
+                this.builder = builder;
+                this.graphMarker = graphMarker;
+                this.maximumStacks = maximumStacks;
                 this.logger = logger;
             }
 
@@ -168,227 +216,84 @@ namespace BetterLog.Integration
                 UserProfile userProfile,
                 EntryStatus entryStatus)
             {
+                TooltipContent content = vanilla == null
+                    ? default(TooltipContent)
+                    : vanilla(in entry, userProfile, entryStatus);
+                if (entryStatus < EntryStatus.Available)
+                {
+                    return content;
+                }
+
                 try
                 {
-                    TooltipContent content = GetVanillaTooltip(
-                        in entry,
-                        userProfile,
-                        entryStatus);
-                    if (entryStatus < EntryStatus.Available)
-                    {
-                        return content;
-                    }
-
-                    ItemDef item = ItemCatalog.GetItemDef(itemIndex);
-                    content.overrideTitleText = Language.GetString(item.nameToken);
-                    content.overrideBodyText = BuildTestBody(item);
-                    return content;
+                    TooltipBuildResult result = builder.Build(
+                        content.overrideBodyText,
+                        definition,
+                        maximumStacks);
+                    content.overrideBodyText =
+                        (graphMarker == null
+                            ? string.Empty
+                            : MarkerPrefix + graphMarker + "]") +
+                        result.BodyText;
                 }
                 catch (Exception exception)
                 {
-                    logger.LogError("BetterLogbook tooltip failed: " + exception);
-                    return default(TooltipContent);
+                    logger.LogError("BetterLog tooltip rendering failed for " +
+                                    definition.CatalogName + ": " + exception);
                 }
-            }
 
-            private TooltipContent GetVanillaTooltip(
-                in Entry entry,
-                UserProfile userProfile,
-                EntryStatus entryStatus)
-            {
-                object[] arguments = { entry, userProfile, entryStatus };
-                object result = vanillaTooltip != null
-                    ? vanillaTooltip.DynamicInvoke(arguments)
-                    : DefaultTooltipMethod.Invoke(null, arguments);
-                return (TooltipContent)result;
+                return content;
             }
         }
 
-        private static string BuildTestBody(ItemDef item)
+        private sealed class PageDecorator
         {
-            string description = Language.GetString(item.descriptionToken);
-            return BetterLogBookMarker + description +
-                   "\n\n<style=cStack>STACK PROGRESSION</style>" +
-                   "\nStacks  1  2  3  4  5  6  7  8" +
-                   "\nMax HP  25 50 75 100 125 150 175 200";
-        }
+            private readonly Action<PageBuilder> vanilla;
+            private readonly IBetterLogRepository repository;
+            private readonly PersonalStatsTextRenderer renderer;
+            private readonly string catalogName;
+            private readonly bool isItem;
+            private readonly ManualLogSource logger;
 
-        private void CreateGraphPrefab()
-        {
-            const int width = 256;
-            const int height = 96;
-            graphTexture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            public PageDecorator(
+                Action<PageBuilder> vanilla,
+                IBetterLogRepository repository,
+                PersonalStatsTextRenderer renderer,
+                string catalogName,
+                bool isItem,
+                ManualLogSource logger)
             {
-                name = "BetterLogbookBisonSteakGraph",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-
-            Color32[] pixels = new Color32[width * height];
-            DrawGrid(pixels, width, height);
-            DrawProgression(pixels, width, height);
-            graphTexture.SetPixels32(pixels);
-            graphTexture.Apply(false, true);
-
-            graphPrefab = new GameObject(
-                "BetterLogbookGraph",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(RawImage),
-                typeof(LayoutElement));
-            RectTransform rectTransform = graphPrefab.GetComponent<RectTransform>();
-            rectTransform.sizeDelta = new Vector2(width, height);
-
-            RawImage image = graphPrefab.GetComponent<RawImage>();
-            image.texture = graphTexture;
-            image.raycastTarget = false;
-
-            LayoutElement layout = graphPrefab.GetComponent<LayoutElement>();
-            layout.minHeight = height;
-            layout.preferredHeight = height;
-            layout.preferredWidth = width;
-
-            UnityEngine.Object.DontDestroyOnLoad(graphPrefab);
-        }
-
-        private static void DrawGrid(Color32[] pixels, int width, int height)
-        {
-            Color32 grid = new Color32(125, 160, 180, 36);
-            for (int stack = 0; stack < 8; stack++)
-            {
-                int x = 12 + stack * (width - 24) / 7;
-                DrawVerticalLine(pixels, width, height, x, 8, height - 10, grid);
+                this.vanilla = vanilla;
+                this.repository = repository;
+                this.renderer = renderer;
+                this.catalogName = catalogName;
+                this.isItem = isItem;
+                this.logger = logger;
             }
 
-            for (int row = 0; row < 4; row++)
+            public void Invoke(PageBuilder builder)
             {
-                int y = 8 + row * (height - 18) / 3;
-                DrawHorizontalLine(pixels, width, height, 12, width - 12, y, grid);
-            }
-        }
-
-        private static void DrawProgression(Color32[] pixels, int width, int height)
-        {
-            Color32 fill = new Color32(80, 190, 255, 42);
-            Color32 line = new Color32(105, 210, 255, 230);
-            Color32 point = new Color32(225, 248, 255, 255);
-            int previousX = 12;
-            int previousY = 8;
-
-            for (int stack = 0; stack < 8; stack++)
-            {
-                int x = 12 + stack * (width - 24) / 7;
-                int y = 8 + stack * (height - 18) / 7;
-                DrawVerticalLine(pixels, width, height, x, 8, y, fill);
-                if (stack > 0)
+                vanilla?.Invoke(builder);
+                if (builder == null || builder.userProfile == null)
                 {
-                    DrawLine(pixels, width, height, previousX, previousY, x, y, line);
+                    return;
                 }
 
-                DrawPoint(pixels, width, height, x, y, point);
-                previousX = x;
-                previousY = y;
-            }
-        }
-
-        private static void DrawLine(
-            Color32[] pixels,
-            int width,
-            int height,
-            int x0,
-            int y0,
-            int x1,
-            int y1,
-            Color32 color)
-        {
-            int dx = Math.Abs(x1 - x0);
-            int sx = x0 < x1 ? 1 : -1;
-            int dy = -Math.Abs(y1 - y0);
-            int sy = y0 < y1 ? 1 : -1;
-            int error = dx + dy;
-            while (true)
-            {
-                SetPixel(pixels, width, height, x0, y0, color);
-                SetPixel(pixels, width, height, x0, y0 + 1, color);
-                if (x0 == x1 && y0 == y1)
+                try
                 {
-                    break;
+                    string profileKey = RoR2TrackingContext.GetProfileKey(builder.userProfile);
+                    string text = isItem
+                        ? renderer.RenderItem(repository.GetItemStats(profileKey, catalogName))
+                        : renderer.RenderEquipment(
+                            repository.GetEquipmentStats(profileKey, catalogName));
+                    builder.AddSimpleTextPanel(text);
                 }
-
-                int doubledError = 2 * error;
-                if (doubledError >= dy)
+                catch (Exception exception)
                 {
-                    error += dy;
-                    x0 += sx;
-                }
-
-                if (doubledError <= dx)
-                {
-                    error += dx;
-                    y0 += sy;
+                    logger.LogError("BetterLog personal statistics failed for " +
+                                    catalogName + ": " + exception);
                 }
             }
-        }
-
-        private static void DrawPoint(
-            Color32[] pixels,
-            int width,
-            int height,
-            int centerX,
-            int centerY,
-            Color32 color)
-        {
-            for (int y = centerY - 2; y <= centerY + 2; y++)
-            for (int x = centerX - 2; x <= centerX + 2; x++)
-            {
-                SetPixel(pixels, width, height, x, y, color);
-            }
-        }
-
-        private static void DrawVerticalLine(
-            Color32[] pixels,
-            int width,
-            int height,
-            int x,
-            int bottom,
-            int top,
-            Color32 color)
-        {
-            for (int y = bottom; y <= top; y++)
-            {
-                SetPixel(pixels, width, height, x, y, color);
-            }
-        }
-
-        private static void DrawHorizontalLine(
-            Color32[] pixels,
-            int width,
-            int height,
-            int left,
-            int right,
-            int y,
-            Color32 color)
-        {
-            for (int x = left; x <= right; x++)
-            {
-                SetPixel(pixels, width, height, x, y, color);
-            }
-        }
-
-        private static void SetPixel(
-            Color32[] pixels,
-            int width,
-            int height,
-            int x,
-            int y,
-            Color32 color)
-        {
-            if (x < 0 || x >= width || y < 0 || y >= height)
-            {
-                return;
-            }
-
-            pixels[y * width + x] = color;
         }
     }
 }

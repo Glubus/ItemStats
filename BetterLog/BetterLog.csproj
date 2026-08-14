@@ -341,4 +341,27 @@
     </Reference>
   </ItemGroup>
 
+  <Target Name="StageBetterLogPlugin" AfterTargets="Build">
+    <PropertyGroup>
+      <BetterLogPackageDir>$(OutputPath)plugin\BetterLog\</BetterLogPackageDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <BetterLogRuntimeFiles Include="$(TargetPath)" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)Microsoft.Data.Sqlite.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)SQLitePCLRaw.batteries_v2.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)SQLitePCLRaw.core.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)SQLitePCLRaw.provider.e_sqlite3.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)e_sqlite3.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)System.Buffers.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)System.Memory.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)System.Numerics.Vectors.dll" />
+      <BetterLogRuntimeFiles Include="$(OutputPath)System.Runtime.CompilerServices.Unsafe.dll" />
+      <BetterLogRuntimeFiles Include="Packaging\README.txt" />
+    </ItemGroup>
+    <MakeDir Directories="$(BetterLogPackageDir)" />
+    <Copy SourceFiles="@(BetterLogRuntimeFiles)"
+          DestinationFolder="$(BetterLogPackageDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

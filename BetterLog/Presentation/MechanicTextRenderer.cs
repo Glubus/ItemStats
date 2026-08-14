@@ -24,7 +24,7 @@ namespace BetterLog.Presentation
 
                 builder.Append(line.Label);
                 builder.Append(": ");
-                builder.Append(Format(line.Evaluate(stackCount), line.Unit));
+                builder.Append(FormatValue(line.Evaluate(stackCount), line.Unit));
                 if (!string.IsNullOrWhiteSpace(line.Note))
                 {
                     builder.Append('\n');
@@ -36,7 +36,7 @@ namespace BetterLog.Presentation
             return builder.ToString();
         }
 
-        private static string Format(double value, MechanicUnit unit)
+        internal static string FormatValue(double value, MechanicUnit unit)
         {
             double displayValue = unit == MechanicUnit.Percentage ? value * 100d : value;
             return displayValue.ToString("0.##", CultureInfo.InvariantCulture) + Suffix(unit);

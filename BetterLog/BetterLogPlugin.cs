@@ -24,22 +24,13 @@ namespace BetterLog
             PluginSettings settings = PluginSettings.Load(Config);
             StatRegistry registry = new StatRegistry();
             MechanicCatalog mechanicCatalog = new MechanicCatalog();
-            AutomaticStatIndex automaticStatIndex = new AutomaticStatIndex(
-                new LinearStackDescriptionDetector(),
-                Logger);
             VanillaStatRegistrar vanillaRegistrar = new VanillaStatRegistrar(
                 registry,
                 mechanicCatalog,
                 Logger);
             CatalogStatInitializer catalogStatInitializer = new CatalogStatInitializer(
                 vanillaRegistrar,
-                new EquipmentMechanicRegistrar(mechanicCatalog),
-                automaticStatIndex,
-                settings.EnableAutomaticDetection);
-            StatTextService statTextService = new StatTextService(
-                registry,
-                automaticStatIndex,
-                Logger);
+                new EquipmentMechanicRegistrar(mechanicCatalog));
 
             try
             {
@@ -59,10 +50,20 @@ namespace BetterLog
                                 "could not start: " + exception);
             }
 
-            hookManager = new HookManager(Logger, repository);
+            hookManager = new HookManager(
+                Logger,
+                mechanicCatalog,
+                repository,
+                settings);
             hookManager.Install();
 
-            ItemCatalog.availability.CallWhenAvailable(catalogStatInitializer.Initialize);
+            ItemCatalog.availability.CallWhenAvailable(() =>
+            {
+                catalogStatInitializer.Initialize();
+                Logger.LogInfo("BetterLog mechanics ready for " +
+                               mechanicCatalog.ItemCount + " items and " +
+                               mechanicCatalog.EquipmentCount + " equipment entries.");
+            });
         }
 
         private void OnDestroy()

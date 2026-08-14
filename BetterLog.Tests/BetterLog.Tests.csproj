@@ -18,5 +18,8 @@
     <Reference Include="RoR2">
       <HintPath>..\BetterLog\libs\RoR2.dll</HintPath>
     </Reference>
+    <Reference Include="BepInEx">
+      <HintPath>..\BetterLog\libs\BepInEx\BepInEx.dll</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>

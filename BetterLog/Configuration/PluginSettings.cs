@@ -1,3 +1,4 @@
+using System;
 using BepInEx.Configuration;
 
 namespace BetterLog.Configuration
@@ -8,40 +9,42 @@ namespace BetterLog.Configuration
         {
         }
 
-        public bool DetailedHover { get; private set; }
-        public bool DetailedPickup { get; private set; }
-        public bool EnableAutomaticDetection { get; private set; }
-        public bool PingDetails { get; private set; }
-        public bool PingNotification { get; private set; }
-        public bool PingChat { get; private set; }
-        public bool PingChatVerbose { get; private set; }
-        public float PingNotificationDuration { get; private set; }
+        public bool MechanicDetails { get; private set; }
+        public bool ScalingGraphs { get; private set; }
+        public bool PersonalTracking { get; private set; }
+        public int GraphMaximumStacks { get; private set; }
+        public bool DiagnosticLogging { get; private set; }
 
         public static PluginSettings Load(ConfigFile config)
         {
-            PluginSettings settings = new PluginSettings
+            if (config == null)
             {
-                DetailedHover = config.Bind("Display", "Detailed Hover", true,
-                    "Show the full description and registered stats in item tooltips.").Value,
-                DetailedPickup = config.Bind("Display", "Detailed Pickup", true,
-                    "Show the full description when picking up an item or equipment.").Value,
-                EnableAutomaticDetection = config.Bind("Stats", "Automatic Stat Detection", true,
-                    "Index stat expressions at startup when no manual stat provider is registered.").Value,
-                PingNotificationDuration = config.Bind("Ping", "Notification Duration", 4f,
-                    "How long a pinged pickup notification remains visible.").Value,
-                PingDetails = config.Bind("Ping", "Detailed Pings", true,
-                    "Show details when pinging an item or equipment.").Value,
-                PingNotification = config.Bind("Ping", "Show Notification", true,
-                    "Show ping details as a HUD notification.").Value,
-                PingChat = config.Bind("Ping", "Show Chat Message", false,
-                    "Show ping details as a chat message.").Value,
-                PingChatVerbose = config.Bind("Ping", "Verbose Chat Message", false,
-                    "Use the full description instead of the pickup text in ping chat messages.").Value
-            };
+                throw new ArgumentNullException(nameof(config));
+            }
 
-            settings.PingDetails = settings.PingDetails &&
-                                   (settings.PingNotification || settings.PingChat);
-            return settings;
+            return new PluginSettings
+            {
+                MechanicDetails = config.Bind(
+                    "Logbook", "Show Mechanic Details", true,
+                    "Show exact and normally hidden mechanics in Logbook tooltips.").Value,
+                ScalingGraphs = config.Bind(
+                    "Logbook", "Show Scaling Graphs", true,
+                    "Show formula-driven stack scaling graphs when a mechanic changes.").Value,
+                PersonalTracking = config.Bind(
+                    "Tracking", "Enable Personal Tracking", true,
+                    "Track item and equipment statistics in BetterLog's local SQLite database.").Value,
+                GraphMaximumStacks = ClampGraphMaximum(config.Bind(
+                    "Logbook", "Graph Maximum Stacks", 8,
+                    "Maximum stack count shown by graphs (2 through 20).").Value),
+                DiagnosticLogging = config.Bind(
+                    "Diagnostics", "Verbose Logging", false,
+                    "Log additional BetterLog initialization details.").Value
+            };
+        }
+
+        internal static int ClampGraphMaximum(int value)
+        {
+            return Math.Max(2, Math.Min(20, value));
         }
     }
 }
