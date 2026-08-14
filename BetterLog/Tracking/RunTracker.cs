@@ -22,6 +22,7 @@ namespace BetterLog.Tracking
         private bool active;
         private bool won;
         private int sequence;
+        private RunCheckpoint pendingCheckpoint;
 
         public void BeginRun(
             string newProfileKey,
@@ -43,6 +44,7 @@ namespace BetterLog.Tracking
             active = true;
             won = false;
             sequence = 0;
+            pendingCheckpoint = null;
         }
 
         public void ObserveInventory(InventorySnapshot snapshot)
@@ -128,6 +130,11 @@ namespace BetterLog.Tracking
         public RunCheckpoint CreateCheckpoint()
         {
             EnsureActive();
+            if (pendingCheckpoint != null)
+            {
+                return pendingCheckpoint;
+            }
+
             Dictionary<string, ItemRunDelta> itemDeltas =
                 new Dictionary<string, ItemRunDelta>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, MutableItemStats> pair in itemTotals)
@@ -141,9 +148,6 @@ namespace BetterLog.Tracking
                     itemDeltas[pair.Key] = new ItemRunDelta(copies, kills, wins);
                 }
 
-                stats.FlushedCopies = stats.Copies;
-                stats.FlushedKills = stats.Kills;
-                stats.FlushedWins = stats.Wins;
             }
 
             Dictionary<string, EquipmentRunDelta> equipmentDeltas =
@@ -158,22 +162,47 @@ namespace BetterLog.Tracking
                     equipmentDeltas[pair.Key] = new EquipmentRunDelta(activations, wins);
                 }
 
-                stats.FlushedActivations = stats.Activations;
-                stats.FlushedWins = stats.Wins;
             }
 
-            sequence++;
-            return new RunCheckpoint(
+            pendingCheckpoint = new RunCheckpoint(
                 profileKey,
                 profileDisplayName,
                 runId,
-                sequence,
+                sequence + 1,
                 survivorName,
                 startedAtUtc,
                 completedAtUtc,
                 won,
                 itemDeltas,
                 equipmentDeltas);
+            return pendingCheckpoint;
+        }
+
+        public void AcknowledgeCheckpoint(int acknowledgedSequence)
+        {
+            EnsureActive();
+            if (pendingCheckpoint == null || pendingCheckpoint.Sequence != acknowledgedSequence)
+            {
+                throw new InvalidOperationException("The BetterLog checkpoint is not pending.");
+            }
+
+            foreach (KeyValuePair<string, ItemRunDelta> pair in pendingCheckpoint.Items)
+            {
+                MutableItemStats stats = GetItem(pair.Key);
+                stats.FlushedCopies += pair.Value.Copies;
+                stats.FlushedKills += pair.Value.KillsWhileHeld;
+                stats.FlushedWins += pair.Value.WinsWhileHeld;
+            }
+
+            foreach (KeyValuePair<string, EquipmentRunDelta> pair in pendingCheckpoint.Equipment)
+            {
+                MutableEquipmentStats stats = GetEquipment(pair.Key);
+                stats.FlushedActivations += pair.Value.Activations;
+                stats.FlushedWins += pair.Value.WinsWhileHeld;
+            }
+
+            sequence = acknowledgedSequence;
+            pendingCheckpoint = null;
         }
 
         private MutableItemStats GetItem(string name)

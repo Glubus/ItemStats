@@ -62,6 +62,7 @@ public sealed class RunTrackerTests
         tracker.RecordKill();
 
         RunCheckpoint first = tracker.CreateCheckpoint();
+        tracker.AcknowledgeCheckpoint(first.Sequence);
         tracker.RecordKill();
         RunCheckpoint second = tracker.CreateCheckpoint();
 
@@ -71,6 +72,25 @@ public sealed class RunTrackerTests
         Assert.Equal(1, first.Items["Syringe"].KillsWhileHeld);
         Assert.Equal(0, second.Items["Syringe"].Copies);
         Assert.Equal(1, second.Items["Syringe"].KillsWhileHeld);
+    }
+
+    [Fact]
+    public void UnacknowledgedCheckpointIsRetriedWithoutLosingDeltas()
+    {
+        RunTracker tracker = StartedTracker();
+        tracker.ObserveInventory(Snapshot(("Syringe", 2)));
+
+        RunCheckpoint failedAttempt = tracker.CreateCheckpoint();
+        RunCheckpoint retry = tracker.CreateCheckpoint();
+
+        Assert.Same(failedAttempt, retry);
+        Assert.Equal(1, retry.Sequence);
+        Assert.Equal(2, retry.Items["Syringe"].Copies);
+
+        tracker.AcknowledgeCheckpoint(retry.Sequence);
+        RunCheckpoint following = tracker.CreateCheckpoint();
+        Assert.Equal(2, following.Sequence);
+        Assert.Empty(following.Items);
     }
 
     [Fact]

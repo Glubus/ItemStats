@@ -60,11 +60,26 @@ namespace BetterLog.Integration
 
         private void OnRunStart(Run run)
         {
+            TryBeginRun();
+        }
+
+        private bool TryBeginRun()
+        {
+            if (runActive)
+            {
+                return true;
+            }
+
+            if (Run.instance == null)
+            {
+                return false;
+            }
+
             if (!RoR2TrackingContext.TryGetLocalPlayer(
                     out LocalUser localUser,
                     out CharacterMaster master))
             {
-                return;
+                return false;
             }
 
             tracker.BeginRun(
@@ -75,6 +90,7 @@ namespace BetterLog.Integration
                 DateTime.UtcNow);
             tracker.ObserveInventory(RoR2TrackingContext.CaptureInventory(master.inventory));
             runActive = true;
+            return true;
         }
 
         private void OnRunDestroy(Run run)
@@ -85,6 +101,7 @@ namespace BetterLog.Integration
 
         private void OnStageStart(Stage stage)
         {
+            TryBeginRun();
             TryFlush("stage start");
         }
 
@@ -101,7 +118,7 @@ namespace BetterLog.Integration
 
         private void OnInventoryChanged(Inventory inventory)
         {
-            if (!runActive ||
+            if (!TryBeginRun() ||
                 !RoR2TrackingContext.TryGetLocalPlayer(out _, out CharacterMaster master) ||
                 master.inventory != inventory)
             {
@@ -113,7 +130,7 @@ namespace BetterLog.Integration
 
         private void OnCharacterDeath(DamageReport report)
         {
-            if (!runActive || report == null ||
+            if (!TryBeginRun() || report == null ||
                 !RoR2TrackingContext.TryGetLocalPlayer(out _, out CharacterMaster master) ||
                 report.attackerMaster != master)
             {
@@ -131,7 +148,7 @@ namespace BetterLog.Integration
             EquipmentIndex index)
         {
             orig(self, slot, set, index);
-            if (!runActive || self == null || self.characterBody == null ||
+            if (!TryBeginRun() || self == null || self.characterBody == null ||
                 !RoR2TrackingContext.TryGetLocalPlayer(out _, out CharacterMaster master) ||
                 self.characterBody.master != master)
             {
@@ -154,7 +171,9 @@ namespace BetterLog.Integration
 
             try
             {
-                repository.ApplyCheckpoint(tracker.CreateCheckpoint());
+                RunCheckpoint checkpoint = tracker.CreateCheckpoint();
+                repository.ApplyCheckpoint(checkpoint);
+                tracker.AcknowledgeCheckpoint(checkpoint.Sequence);
             }
             catch (Exception exception)
             {
