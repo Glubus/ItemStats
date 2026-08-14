@@ -347,6 +347,7 @@
     </PropertyGroup>
     <ItemGroup>
       <BetterLogRuntimeFiles Include="$(TargetPath)" />
+      <BetterLogRuntimeFiles Include="libs\BepInEx\MMHOOK_RoR2.dll" />
       <BetterLogRuntimeFiles Include="$(OutputPath)Microsoft.Data.Sqlite.dll" />
       <BetterLogRuntimeFiles Include="$(OutputPath)SQLitePCLRaw.batteries_v2.dll" />
       <BetterLogRuntimeFiles Include="$(OutputPath)SQLitePCLRaw.core.dll" />
