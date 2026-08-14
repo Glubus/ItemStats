@@ -4,20 +4,20 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 
 WORKDIR /src
 
-COPY ItemStats.sln ./
-COPY ItemStats/ItemStats.csproj ItemStats/
-COPY ItemStats/libs/ ItemStats/libs/
+COPY BetterLog.sln ./
+COPY BetterLog/BetterLog.csproj BetterLog/
+COPY BetterLog/libs/ BetterLog/libs/
 
-RUN dotnet restore ItemStats/ItemStats.csproj
+RUN dotnet restore BetterLog/BetterLog.csproj
 
-COPY ItemStats/ ItemStats/
+COPY BetterLog/ BetterLog/
 
-RUN dotnet build ItemStats/ItemStats.csproj \
+RUN dotnet build BetterLog/BetterLog.csproj \
     --configuration Release \
     --no-restore \
     --output /build
 
 FROM scratch AS artifact
 
-COPY --from=build /build/ItemStatsPlus.dll /ItemStatsPlus.dll
-COPY --from=build /build/ItemStatsPlus.pdb /ItemStatsPlus.pdb
+COPY --from=build /build/BetterLog.dll /BetterLog.dll
+COPY --from=build /build/BetterLog.pdb /BetterLog.pdb
