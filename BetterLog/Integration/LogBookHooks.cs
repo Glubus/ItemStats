@@ -16,7 +16,6 @@ namespace BetterLog.Integration
 {
     internal sealed class LogBookHooks : IHookGroup
     {
-        private const string MarkerPrefix = "[BETTERLOG_GRAPH:";
         private static readonly FieldInfo ExtraUiPrefabField = typeof(TooltipProvider).GetField(
             "extraUIDisplayPrefab",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -31,6 +30,7 @@ namespace BetterLog.Integration
         private readonly IBetterLogRepository repository;
         private readonly ManualLogSource logger;
         private readonly GraphPrefabFactory graphs = new GraphPrefabFactory();
+        private readonly PendingValue<string> pendingGraphMarker = new PendingValue<string>();
         private readonly int maximumStacks;
         private readonly bool mechanicDetailsEnabled;
         private readonly bool graphsEnabled;
@@ -64,7 +64,7 @@ namespace BetterLog.Integration
             }
 
             On.RoR2.UI.LogBook.LogBookController.BuildPickupEntries += BuildPickupEntries;
-            On.RoR2.UI.TooltipProvider.SetContent += SetTooltipContent;
+            On.RoR2.UI.TooltipController.SetTooltipProvider += SetTooltipProvider;
             installed = true;
         }
 
@@ -76,7 +76,7 @@ namespace BetterLog.Integration
             }
 
             On.RoR2.UI.LogBook.LogBookController.BuildPickupEntries -= BuildPickupEntries;
-            On.RoR2.UI.TooltipProvider.SetContent -= SetTooltipContent;
+            On.RoR2.UI.TooltipController.SetTooltipProvider -= SetTooltipProvider;
             graphs.Dispose();
             installed = false;
         }
@@ -145,6 +145,7 @@ namespace BetterLog.Integration
                     definition,
                     tooltipBuilder,
                     graphMarker,
+                    pendingGraphMarker,
                     maximumStacks,
                     logger);
                 TooltipDelegateField.Set(entry, tooltip.Invoke);
@@ -163,33 +164,20 @@ namespace BetterLog.Integration
             }
         }
 
-        private void SetTooltipContent(
-            On.RoR2.UI.TooltipProvider.orig_SetContent orig,
-            TooltipProvider self,
-            TooltipContent content)
+        private void SetTooltipProvider(
+            On.RoR2.UI.TooltipController.orig_SetTooltipProvider orig,
+            TooltipController self,
+            TooltipProvider provider)
         {
-            string marker = null;
-            if (content.overrideBodyText != null &&
-                content.overrideBodyText.StartsWith(MarkerPrefix, StringComparison.Ordinal))
-            {
-                int end = content.overrideBodyText.IndexOf(']');
-                if (end > MarkerPrefix.Length)
-                {
-                    marker = content.overrideBodyText.Substring(
-                        MarkerPrefix.Length,
-                        end - MarkerPrefix.Length);
-                    content.overrideBodyText = content.overrideBodyText.Substring(end + 1);
-                }
-            }
-
-            if (ExtraUiPrefabField != null)
+            string marker = pendingGraphMarker.Consume();
+            if (ExtraUiPrefabField != null && provider != null)
             {
                 ExtraUiPrefabField.SetValue(
-                    self,
+                    provider,
                     marker == null ? null : graphs.Find(marker));
             }
 
-            orig(self, content);
+            orig(self, provider);
         }
 
         private sealed class TooltipDecorator
@@ -198,6 +186,7 @@ namespace BetterLog.Integration
             private readonly MechanicDefinition definition;
             private readonly TooltipContentBuilder builder;
             private readonly string graphMarker;
+            private readonly PendingValue<string> pendingGraphMarker;
             private readonly int maximumStacks;
             private readonly ManualLogSource logger;
 
@@ -206,6 +195,7 @@ namespace BetterLog.Integration
                 MechanicDefinition definition,
                 TooltipContentBuilder builder,
                 string graphMarker,
+                PendingValue<string> pendingGraphMarker,
                 int maximumStacks,
                 ManualLogSource logger)
             {
@@ -213,6 +203,7 @@ namespace BetterLog.Integration
                 this.definition = definition;
                 this.builder = builder;
                 this.graphMarker = graphMarker;
+                this.pendingGraphMarker = pendingGraphMarker;
                 this.maximumStacks = maximumStacks;
                 this.logger = logger;
             }
@@ -234,11 +225,8 @@ namespace BetterLog.Integration
                         vanillaBody,
                         definition,
                         maximumStacks);
-                    content.overrideBodyText =
-                        (graphMarker == null
-                            ? string.Empty
-                            : MarkerPrefix + graphMarker + "]") +
-                        result.BodyText;
+                    pendingGraphMarker.Set(graphMarker);
+                    content.overrideBodyText = result.BodyText;
                 }
                 catch (Exception exception)
                 {

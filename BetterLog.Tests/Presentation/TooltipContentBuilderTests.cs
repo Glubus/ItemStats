@@ -18,7 +18,8 @@ public sealed class TooltipContentBuilderTests
         TooltipBuildResult result = CreateBuilder().Build("Vanilla description", definition, 8);
 
         Assert.Contains("Vanilla description", result.BodyText);
-        Assert.Contains("HIDDEN MECHANICS", result.BodyText);
+        Assert.Contains("DESCRIPTION", result.BodyText);
+        Assert.DoesNotContain("HIDDEN MECHANICS", result.BodyText);
         Assert.Contains("Maximum health: 25 HP", result.BodyText);
         Assert.Contains("Proc coefficient: 1 proc", result.BodyText);
         Assert.Contains("Maximum health: 25 HP → 200 HP", result.BodyText);

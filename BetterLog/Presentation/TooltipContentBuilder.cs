@@ -52,7 +52,7 @@ namespace BetterLog.Presentation
                 body.Append("\n\n");
             }
 
-            body.Append("<style=cStack>HIDDEN MECHANICS</style>\n");
+            body.Append("<style=cStack>DESCRIPTION</style>\n");
             body.Append(textRenderer.Render(definition, 1));
             if (series.Count > 0)
             {
