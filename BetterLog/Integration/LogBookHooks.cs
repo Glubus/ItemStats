@@ -182,13 +182,14 @@ namespace BetterLog.Integration
                 }
             }
 
-            orig(self, content);
             if (ExtraUiPrefabField != null)
             {
                 ExtraUiPrefabField.SetValue(
                     self,
                     marker == null ? null : graphs.Find(marker));
             }
+
+            orig(self, content);
         }
 
         private sealed class TooltipDecorator
@@ -224,15 +225,13 @@ namespace BetterLog.Integration
                 TooltipContent content = vanilla == null
                     ? default(TooltipContent)
                     : vanilla(in entry, userProfile, entryStatus);
-                if (entryStatus < EntryStatus.Available)
-                {
-                    return content;
-                }
-
                 try
                 {
+                    string vanillaBody = entryStatus < EntryStatus.Available
+                        ? string.Empty
+                        : content.overrideBodyText;
                     TooltipBuildResult result = builder.Build(
-                        content.overrideBodyText,
+                        vanillaBody,
                         definition,
                         maximumStacks);
                     content.overrideBodyText =
